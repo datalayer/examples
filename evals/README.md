@@ -263,8 +263,8 @@ Runtime lifecycle and execution operations are now owned by the
 `agent-runtimes` CLI. During local eval debugging, use:
 
 ```bash
-agent-runtimes serve --port 8765 --find-free-port
-agent-runtimes agents ls
+agent-runtimes serve local: --port 8765 --find-free-port
+agent-runtimes runtimes ls
 agent-runtimes console --agent <runtime-name-or-id>
 agent-runtimes exec --example-notebook
 agent-runtimes checkpoints ls
@@ -504,7 +504,7 @@ evalset so the report and the UI show the codemode-vs-no-codemode comparison.
 ## Troubleshooting
 
 - If authentication fails, verify `DATALAYER_API_KEY` is set.
-- If `localplane` runs fail, start `plane local` first; if `localagent` runs fail, `agent-runtimes serve --port 8765 --find-free-port` is what the target starts for you.
+- If `localplane` runs fail, start `plane local` first; if `localagent` runs fail, `agent-runtimes serve local: --port 8765 --find-free-port` (agent-runtimes 1.10.11 or later; a bare `serve` is a runtime on Datalayer) is what the target starts for you.
 - If cloud runs fail, check runtime capacity and service connectivity.
 
 ## Related Docs
