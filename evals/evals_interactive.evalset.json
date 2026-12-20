@@ -6,7 +6,7 @@
   "tags": ["examples", "interactive", "assistant", "multi-agentspec"],
   "metadata": {
     "scenario": "interactive-assistant",
-    "agentspec_ids": ["example-evals", "example-evals-nocodemode"],
+    "agentspec_ids": ["text-normalizer-demo", "text-normalizer-no-codemode-demo"],
     "comparison_mode": "same-evalset-multiple-agentspecs"
   },
   "schema": {

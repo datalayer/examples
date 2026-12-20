@@ -6,7 +6,7 @@ The agent holds no key and knows one address, the one its sandbox gives it. Pick
 
 ```bash
 agent-runtimes evals adapters inspect harbor evals/harbor-docker
-agent-runtimes evals adapters import harbor <inspection> --model bedrock:us.anthropic.claude-haiku-4-5
+agent-runtimes evals adapters import harbor <inspection> --model bedrock:us.anthropic.claude-haiku-5-5
 ```
 
 A deployment runs its Dockerfiles only where it offers task images (`DATALAYER_HARBOR_ENVIRONMENTS=image`).

@@ -19,8 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from agent_runtimes.client import AgentClient
-from agent_runtimes.commands.agents import _load_agent_spec
+from agent_runtimes.evals.links import benchmark_url
 from agent_runtimes.evals.remote import (
     evaluate_evalset,
     execute_evalset_spec,
@@ -32,11 +31,11 @@ from agent_runtimes.evals.report import write_eval_reports
 
 
 DEFAULT_EVALSET_SPEC_FILE = Path(__file__).with_name('evals_interactive.evalset.json')
-DEFAULT_AGENT_SPEC_ID = 'example-evals'
-DEFAULT_AGENT_SPEC_IDS = ['example-evals', 'example-evals-nocodemode']
+DEFAULT_AGENT_SPEC_ID = 'text-normalizer-demo'
+DEFAULT_AGENT_SPEC_IDS = ['text-normalizer-demo', 'text-normalizer-no-codemode-demo']
 DEFAULT_AGENT_SPEC_NAME_BY_ID = {
-    'example-evals': 'Example Evals Agent',
-    'example-evals-nocodemode': 'Example Evals Agent (No Codemode)',
+    'text-normalizer-demo': 'Text Normalizer Demo',
+    'text-normalizer-no-codemode-demo': 'Text Normalizer Demo (No Codemode)',
 }
 BASE_EXPERIMENT_COUNT = 5
 
@@ -98,25 +97,18 @@ def _resolve_agent_spec_variants(args: argparse.Namespace) -> list[dict[str, Any
     selected_ids.extend(_parse_agent_spec_ids(args.agent_spec_ids))
     selected_ids = _dedupe_preserve_order(selected_ids)
 
-    if args.agent_spec:
+    if args.execution_target == 'local' and not args.no_agent:
+        # The runner registers every agentspec under one local agent name, and the
+        # server answers the second with the first: one agentspec per local run.
         if len(selected_ids) > 1:
-            raise RuntimeError('Use --agent-spec with one agent-spec id only.')
-        resolved_id = selected_ids[0] if selected_ids else _resolve_default_agent_spec_id()
-        loaded_spec = _load_agent_spec(str(args.agent_spec))
-        return [
-            {
-                'id': resolved_id,
-                'name': str(loaded_spec.get('name') or DEFAULT_AGENT_SPEC_NAME_BY_ID.get(resolved_id, resolved_id)),
-                'spec': loaded_spec,
-            }
-        ]
-
-    resolved_ids = selected_ids or _resolve_default_agent_spec_ids()
+            raise RuntimeError('A local agent runs one agentspec: pass one --agentspec-id.')
+        resolved_ids = selected_ids or [_resolve_default_agent_spec_id()]
+    else:
+        resolved_ids = selected_ids or _resolve_default_agent_spec_ids()
     return [
         {
             'id': spec_id,
             'name': DEFAULT_AGENT_SPEC_NAME_BY_ID.get(spec_id, spec_id),
-            'spec': None,
         }
         for spec_id in resolved_ids
     ]
@@ -377,7 +369,7 @@ def _assert_http_service_reachable(service_name: str, base_url: str) -> None:
     except OSError as exc:
         raise RuntimeError(
             f"{service_name} service is not reachable at {base_url}. "
-            "Start local proxies/services first (for example: p pf-local)."
+            "Start local proxies/services first (for example: plane local)."
         ) from exc
 
 
@@ -407,7 +399,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--interval', type=int, default=2)
     parser.add_argument('--pass-rate', type=float, default=0.85)
     parser.add_argument('--total-cases', type=int, default=10)
-    parser.add_argument('--model-name', default='openai:gpt-5-mini')
+    parser.add_argument('--model-name', default='bedrock:us.anthropic.claude-sonnet-5-5')
     parser.add_argument('--prompt-version', default='v1')
     parser.add_argument('--iam-url', default=os.environ.get('DATALAYER_IAM_URL'))
     parser.add_argument('--runtimes-url', default=os.environ.get('DATALAYER_RUNTIMES_URL'))
@@ -428,24 +420,15 @@ def parse_args() -> argparse.Namespace:
         '--agentspec-id',
         dest='agent_spec_id',
         default=None,
-        help='Agent specification id. Defaults to example-evals when omitted.',
+        help='Agent specification id. Defaults to text-normalizer-demo when omitted.',
     )
     parser.add_argument(
         '--agentspec-ids',
         dest='agent_spec_ids',
         default=None,
         help=(
-            'Comma-separated agentspec ids. Defaults to '
-            'example-evals,example-evals-nocodemode when omitted.'
-        ),
-    )
-    parser.add_argument(
-        '--agentspec',
-        dest='agent_spec',
-        default=None,
-        help=(
-            'Agent spec source as YAML/JSON URL or local file path. '
-            'When provided, overrides --agentspec-id.'
+            'Comma-separated agentspec ids (one only with --execution-target local). Defaults to '
+            'text-normalizer-demo,text-normalizer-no-codemode-demo when omitted.'
         ),
     )
     parser.add_argument('--environment-name', default='ai-agents-env')
@@ -508,9 +491,6 @@ def main() -> None:
 
     billing_entity_uid = str(args.billing_entity_uid or '').strip() or None
     account_uid = str(args.account_uid or '').strip() or None
-    if args.agent_spec and args.agent_spec_id and args.agent_spec_ids:
-        raise RuntimeError('Use either --agentspec-id or --agentspec-ids with --agentspec, not both.')
-
     agent_spec_variants = _resolve_agent_spec_variants(args)
     if args.no_agent and len(agent_spec_variants) < 2:
         default_variant_ids = _resolve_default_agent_spec_ids()
@@ -526,8 +506,7 @@ def main() -> None:
                 {
                     'id': variant_id,
                     'name': DEFAULT_AGENT_SPEC_NAME_BY_ID.get(variant_id, variant_id),
-                    'spec': None,
-                }
+                    }
             )
             existing_variant_ids.add(variant_id)
             if len(agent_spec_variants) >= 2:
@@ -561,15 +540,9 @@ def main() -> None:
         _assert_http_service_reachable('ai-agents', urls.ai_agents_url)
         if args.execution_target == 'cloud':
             _assert_http_service_reachable('runtimes', urls.runtimes_url)
-    datalayer_url = (os.environ.get('DATALAYER_URL') or '').strip().rstrip('/')
-    if args.execution_target == 'cloud' and datalayer_url and not args.ui_url:
-        ui_url = datalayer_url
-    else:
-        ui_url = (
-            args.ui_url
-            or os.environ.get('DATALAYER_UI_URL')
-            or ('http://localhost:3063' if 'localhost' in urls.ai_agents_url or '127.0.0.1' in urls.ai_agents_url else urls.ai_agents_url)
-        ).rstrip('/')
+    if args.ui_url:
+        # Where every printed address points, the runner's included.
+        os.environ['DATALAYER_UI_URL'] = str(args.ui_url)
 
     target_label = _target_label(args)
     mode_label = f'interactive-{target_label}'
@@ -591,11 +564,6 @@ def main() -> None:
     ]
 
     if not args.no_agent:
-        if args.agent_spec:
-            raise RuntimeError(
-                'Runner-backed mode does not support inline --agentspec; pass '
-                '--agentspec-id/--agentspec-ids instead.'
-            )
         agentspec_ids = [str(variant['id']) for variant in agent_spec_variants]
         print(
             f'[runner] Delegating real {args.execution_target} interactive execution to '
@@ -637,10 +605,7 @@ def main() -> None:
             print(f"Auto report written: {result.get('report_markdown_path')}")
         if result.get('report_csv_path'):
             print(f"Auto report CSV written: {result.get('report_csv_path')}")
-        if args.execution_target == 'cloud' and datalayer_url:
-            print(f'Cloud runtime base URL: {datalayer_url}')
-        track_ui_base = (os.environ.get('DATALAYER_CDN_URL') or ui_url).strip().rstrip('/')
-        print(f'Track in UI: {track_ui_base}/benchmarks/{runner_evalset_id}')
+        print(f'Track in UI: {benchmark_url(runner_evalset_id)}')
         print('Done.')
         return
 
@@ -831,7 +796,7 @@ def main() -> None:
                     'agent_spec_id': current_agent_spec_id,
                     'agent_spec_name': current_agent_spec_name,
                     'environment_name': args.environment_name,
-                    'local_agent_base_url': local_agent_base_url,
+                    'local_agent_base_url': args.local_agent_base_url,
                     'local_agent_id': args.local_agent_id,
                     'model': args.model_name,
                     'prompt_version': args.prompt_version,
@@ -840,7 +805,6 @@ def main() -> None:
                     'experiment_index': experiment_index,
                     'run_index': index + 1,
                     'scenario': 'live-monitoring',
-                    'runtime_name': runtime_name or None,
                     'runtime_termination_policy': 'auto_terminate_after_report' if args.execution_target == 'cloud' else None,
                     'submitted_code': submitted_code,
                     'interaction_mode': interaction_mode,
@@ -939,14 +903,13 @@ def main() -> None:
                 billing_entity_uid=billing_entity_uid,
                 account_uid=account_uid,
             )
-            print(f'Auto report written: {reports["markdown_path"]}')
-            print(f'Auto report CSV written: {reports["csv_path"]}')
+            print(f'Auto report written: {reports["report_markdown_path"]}')
+            print(f'Auto report CSV written: {reports["report_csv_path"]}')
         except Exception as exc:
             print(f'Warning: unable to generate auto report ({exc})')
 
     print('Done.')
-    track_ui_base = (os.environ.get('DATALAYER_CDN_URL') or ui_url).strip().rstrip('/')
-    print(f'Track in UI: {track_ui_base}/benchmarks/{evalset_id}')
+    print(f'Track in UI: {benchmark_url(evalset_id)}')
 
 
 if __name__ == '__main__':

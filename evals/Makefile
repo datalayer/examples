@@ -23,7 +23,7 @@ LOCAL_PLANE_AI_AGENTS_URL ?= http://localhost:4400
 LOCAL_PLANE_UI_URL ?= http://localhost:3063
 LOCAL_PLANE := env DATALAYER_UI_URL=$(LOCAL_PLANE_UI_URL) DATALAYER_CDN_URL=$(LOCAL_PLANE_UI_URL) DATALAYER_IAM_URL=$(LOCAL_PLANE_IAM_URL) DATALAYER_RUNTIMES_URL=$(LOCAL_PLANE_RUNTIMES_URL) DATALAYER_AI_AGENTS_URL=$(LOCAL_PLANE_AI_AGENTS_URL)
 LOCAL_PLANE_FLAGS := --plane local --iam-url $(LOCAL_PLANE_IAM_URL) --runtimes-url $(LOCAL_PLANE_RUNTIMES_URL) --ai-agents-url $(LOCAL_PLANE_AI_AGENTS_URL) --ui-url $(LOCAL_PLANE_UI_URL)
-CLOUD_PLANE := env -u DATALAYER_IAM_URL -u DATALAYER_RUNTIMES_URL -u DATALAYER_AI_AGENTS_URL
+CLOUD_PLANE := env -u DATALAYER_UI_URL -u DATALAYER_CDN_URL -u DATALAYER_IAM_URL -u DATALAYER_RUNTIMES_URL -u DATALAYER_AI_AGENTS_URL
 CLOUD_PLANE_FLAGS := --plane cloud
 
 # The local agent: an agent-runtimes server on this machine, started when none answers.
@@ -43,36 +43,29 @@ CLOUD_AGENT_FLAGS := --execution-target cloud --cloud-credits-limit $(CLOUD_CRED
 CLOUD_AGENT_CLOUD_PLANE_FLAGS := $(CLOUD_AGENT_FLAGS) --cloud-concurrency $(CLOUD_CONCURRENCY)
 CLOUD_AGENT_LOCAL_PLANE_FLAGS := $(CLOUD_AGENT_FLAGS) --cloud-concurrency $(LOCAL_PLANE_CONCURRENCY)
 
-AGENT_EVALS_MODE ?= interactive
-AGENT_EVALS_EMIT_LIVE_EVENTS ?= true
-LOCAL_AGENT_ENV := AGENT_EVALS_MODE=$(AGENT_EVALS_MODE) AGENT_EVALS_EMIT_LIVE_EVENTS=$(AGENT_EVALS_EMIT_LIVE_EVENTS)
-
 EVAL_WATCH_TIMEOUT ?= 60
 EVAL_WATCH_INTERVAL ?= 2
 WATCH_FLAGS := --timeout $(EVAL_WATCH_TIMEOUT) --interval $(EVAL_WATCH_INTERVAL)
 
 SYNTHETIC ?= 0
 SYNTHETIC_FLAG := $(if $(filter 1 true yes on,$(SYNTHETIC)),--synthetic,)
-SYNTHETIC_AGENTSPEC_IDS ?= example-evals,example-evals-nocodemode
+SYNTHETIC_AGENTSPEC_IDS ?= text-normalizer-demo,text-normalizer-no-codemode-demo
 SYNTHETIC_AGENTSPEC_IDS_FLAG := $(if $(strip $(SYNTHETIC_AGENTSPEC_IDS)),--agentspec-ids $(SYNTHETIC_AGENTSPEC_IDS),)
 BATCH_EVALSET_SPEC_FILE ?= evals_batch.evalset.json
 INTERACTIVE_EVALSET_SPEC_FILE ?= evals_interactive.evalset.json
 BATCH_EVALSET_SPEC_FLAG := $(if $(strip $(BATCH_EVALSET_SPEC_FILE)),--evalset-spec-file $(BATCH_EVALSET_SPEC_FILE),)
 INTERACTIVE_EVALSET_SPEC_FLAG := $(if $(strip $(INTERACTIVE_EVALSET_SPEC_FILE)),--evalset-spec-file $(INTERACTIVE_EVALSET_SPEC_FILE),)
 
-# Optional agent spec selection for cloud runtimes.
+# Optional agentspec selection: one id for a local agent, one or several for a cloud one.
 # Multi-agent-spec defaults are handled by the scripts when none is provided.
 # Examples:
-#   make evals-batch-cloudagent-cloudplane AGENTSPEC_ID=example-evals
-#   make evals-batch-cloudagent-cloudplane AGENTSPEC_IDS="example-evals,example-evals-nocodemode"
-#   make evals-batch-cloudagent-cloudplane AGENTSPEC=./my-agent.yaml
-AGENTSPEC ?=
+#   make evals-batch-cloudagent-cloudplane AGENTSPEC_ID=text-normalizer-demo
+#   make evals-batch-cloudagent-cloudplane AGENTSPEC_IDS="text-normalizer-demo,text-normalizer-no-codemode-demo"
 AGENTSPEC_ID ?=
 AGENTSPEC_IDS ?=
-AGENTSPEC_FLAG := $(if $(strip $(AGENTSPEC)),--agentspec $(AGENTSPEC),)
 AGENTSPEC_ID_FLAG := $(if $(strip $(AGENTSPEC_ID)),--agentspec-id $(AGENTSPEC_ID),)
 AGENTSPEC_IDS_FLAG := $(if $(strip $(AGENTSPEC_IDS)),--agentspec-ids $(AGENTSPEC_IDS),)
-AGENTSPEC_FLAGS := $(AGENTSPEC_FLAG) $(AGENTSPEC_ID_FLAG) $(AGENTSPEC_IDS_FLAG)
+AGENTSPEC_FLAGS := $(AGENTSPEC_ID_FLAG) $(AGENTSPEC_IDS_FLAG)
 
 BATCH := python evals_batch_example.py --run-status completed $(WATCH_FLAGS) $(BATCH_EVALSET_SPEC_FLAG)
 INTERACTIVE := python evals_interactive_example.py --run-status running $(WATCH_FLAGS) $(INTERACTIVE_EVALSET_SPEC_FLAG)
@@ -114,7 +107,7 @@ help: ## Show available targets: make evals-<batch|interactive>-<cloudagent|loca
 evals-batch-cloudagent-cloudplane: ## Batch on a pool of Datalayer sandboxes, against the Datalayer services (SYNTHETIC=1 for synthetic results)
 	@$(CLOUD_PLANE) $(BATCH) $(CLOUD_PLANE_FLAGS) $(CLOUD_AGENT_CLOUD_PLANE_FLAGS) $(AGENTSPEC_FLAGS) $(SYNTHETIC_FLAG)
 
-evals-batch-cloudagent-cloudplane-simple: ## The smallest cloud batch run: evals_batch_simple.py, one agentspec, no reports
+evals-batch-cloudagent-cloudplane-simple: ## The smallest cloud batch run: evals_batch_simple.py, one agentspec, two launches, no reports
 	@$(CLOUD_PLANE) python evals_batch_simple.py
 
 evals-batch-cloudagent-cloudplane-billing-entity: ## Same as evals-batch-cloudagent-cloudplane, asking for the API key and a billing entity
@@ -126,13 +119,13 @@ evals-batch-cloudagent-localplane: ## Batch on a pool of sandboxes launched thro
 # ---- batch, local agent --------------------------------------------------------------------
 
 evals-batch-localagent-cloudplane: ## Batch on an agent-runtimes server on this machine, results written to the Datalayer services
-	@$(CLOUD_PLANE) $(LOCAL_AGENT_ENV) $(BATCH) $(CLOUD_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(SYNTHETIC_FLAG)
+	@$(CLOUD_PLANE) $(BATCH) $(CLOUD_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(AGENTSPEC_FLAGS) $(SYNTHETIC_FLAG)
 
 evals-batch-localagent-localplane: ## Batch on an agent-runtimes server on this machine, results written to `plane local`
-	@$(LOCAL_PLANE) $(LOCAL_AGENT_ENV) $(BATCH) $(LOCAL_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(SYNTHETIC_FLAG)
+	@$(LOCAL_PLANE) $(BATCH) $(LOCAL_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(AGENTSPEC_FLAGS) $(SYNTHETIC_FLAG)
 
 evals-batch-localagent-localplane-billing-entity: ## Same as evals-batch-localagent-localplane, asking for the API key and a billing entity
-	$(call WITH_BILLING_ENTITY,$(LOCAL_PLANE) $(LOCAL_AGENT_ENV) $(BATCH) $(LOCAL_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(SYNTHETIC_FLAG))
+	$(call WITH_BILLING_ENTITY,$(LOCAL_PLANE) $(BATCH) $(LOCAL_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(AGENTSPEC_FLAGS) $(SYNTHETIC_FLAG))
 
 # ---- batch, synthetic (no agent) -----------------------------------------------------------
 
@@ -153,10 +146,10 @@ evals-interactive-cloudagent-localplane: ## Interactive on a pool of sandboxes l
 # ---- interactive, local agent --------------------------------------------------------------
 
 evals-interactive-localagent-cloudplane: ## Interactive on an agent-runtimes server on this machine, results written to the Datalayer services
-	@$(CLOUD_PLANE) $(LOCAL_AGENT_ENV) $(INTERACTIVE) $(CLOUD_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(SYNTHETIC_FLAG)
+	@$(CLOUD_PLANE) $(INTERACTIVE) $(CLOUD_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(AGENTSPEC_FLAGS) $(SYNTHETIC_FLAG)
 
 evals-interactive-localagent-localplane: ## Interactive on an agent-runtimes server on this machine, results written to `plane local`
-	@$(LOCAL_PLANE) $(LOCAL_AGENT_ENV) $(INTERACTIVE) $(LOCAL_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(SYNTHETIC_FLAG)
+	@$(LOCAL_PLANE) $(INTERACTIVE) $(LOCAL_PLANE_FLAGS) $(LOCAL_AGENT_FLAGS) $(AGENTSPEC_FLAGS) $(SYNTHETIC_FLAG)
 
 # ---- interactive, synthetic (no agent) -----------------------------------------------------
 
@@ -167,6 +160,25 @@ evals-interactive-synthetic-localplane: ## Interactive with deterministic synthe
 	@$(LOCAL_PLANE) $(INTERACTIVE_SYNTHETIC) $(LOCAL_PLANE_FLAGS) $(SYNTHETIC_AGENTSPEC_IDS_FLAG) --synthetic
 
 # The Inspect AI compatibility fixture, on Inspect's own mock model: no provider, no key.
+# This Inspect asks for any agent-client-protocol and does not import with 1.x.
 .PHONY: evals-inspect-local
 evals-inspect-local: ## Run the Inspect fixture on the pinned Inspect, with no platform at all
-	cd inspect && uvx --from inspect-ai==0.3.286 inspect eval tasks.py@arithmetic --log-format json
+	cd inspect && uvx --from inspect-ai==0.3.286 --with 'agent-client-protocol<1' inspect eval tasks.py@arithmetic --log-format json
+
+# The shared accounting benchmark: one agent, a pharmacy group's two companies, three people.
+# cases and rehearse are offline: no account, no model, no credits. live plays every case at a
+# deployment: it needs DATALAYER_STAGE_ADDRESS_SHARED_ACCOUNTING and each person's key.
+SHARED_ACCOUNTING_VERDICT ?= shared-accounting-verdict.json
+.PHONY: benchmark-shared-accounting-cases benchmark-shared-accounting-rehearse benchmark-shared-accounting-live benchmark-shared-accounting-report
+benchmark-shared-accounting-cases: ## List what the shared accounting benchmark checks (offline)
+	@python benchmark_shared_accounting.py cases
+
+benchmark-shared-accounting-rehearse: ## Play the cases that need no gateway, and report by person (offline)
+	@python benchmark_shared_accounting.py rehearse --output $(SHARED_ACCOUNTING_VERDICT)
+
+benchmark-shared-accounting-live: ## Play every case as a Stage on Datalayer: spends credits, posts invoices in the practice Odoo
+	agent-runtimes stages rehearse shared-accounting --cloud --json > $(SHARED_ACCOUNTING_VERDICT) || test -s $(SHARED_ACCOUNTING_VERDICT)
+	@python benchmark_shared_accounting.py report $(SHARED_ACCOUNTING_VERDICT)
+
+benchmark-shared-accounting-report: ## Read the last verdict, by person (offline)
+	@python benchmark_shared_accounting.py report $(SHARED_ACCOUNTING_VERDICT)
