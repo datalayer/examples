@@ -83,9 +83,11 @@ make evals-interactive-cloudagent-cloudplane
 make evals-batch-cloudagent-localplane
 ```
 
-`benchmark_shared_accounting.py` is a benchmark with people: one accounting agent, shared by the
+### Benchmarks
+
+The [`benchmarks`](benchmarks/README.md) folder has the benchmarks. One is played by people: one accounting agent, shared by the
 owner of a pharmacy group with two pharmacists, each limited to the invoices of their own company.
-`make benchmark-shared-accounting-rehearse` plays its offline cases with no account and no model.
+In that folder, `make shared-accounting-rehearse` plays its offline cases with no account and no model.
 
 ## CLI
 

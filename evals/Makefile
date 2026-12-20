@@ -164,21 +164,3 @@ evals-interactive-synthetic-localplane: ## Interactive with deterministic synthe
 .PHONY: evals-inspect-local
 evals-inspect-local: ## Run the Inspect fixture on the pinned Inspect, with no platform at all
 	cd inspect && uvx --from inspect-ai==0.3.286 --with 'agent-client-protocol<1' inspect eval tasks.py@arithmetic --log-format json
-
-# The shared accounting benchmark: one agent, a pharmacy group's two companies, three people.
-# cases and rehearse are offline: no account, no model, no credits. live plays every case at a
-# deployment: it needs DATALAYER_STAGE_ADDRESS_SHARED_ACCOUNTING and each person's key.
-SHARED_ACCOUNTING_VERDICT ?= shared-accounting-verdict.json
-.PHONY: benchmark-shared-accounting-cases benchmark-shared-accounting-rehearse benchmark-shared-accounting-live benchmark-shared-accounting-report
-benchmark-shared-accounting-cases: ## List what the shared accounting benchmark checks (offline)
-	@python benchmark_shared_accounting.py cases
-
-benchmark-shared-accounting-rehearse: ## Play the cases that need no gateway, and report by person (offline)
-	@python benchmark_shared_accounting.py rehearse --output $(SHARED_ACCOUNTING_VERDICT)
-
-benchmark-shared-accounting-live: ## Play every case as a Stage on Datalayer: spends credits, posts invoices in the practice Odoo
-	agent-runtimes stages rehearse shared-accounting --cloud --json > $(SHARED_ACCOUNTING_VERDICT) || test -s $(SHARED_ACCOUNTING_VERDICT)
-	@python benchmark_shared_accounting.py report $(SHARED_ACCOUNTING_VERDICT)
-
-benchmark-shared-accounting-report: ## Read the last verdict, by person (offline)
-	@python benchmark_shared_accounting.py report $(SHARED_ACCOUNTING_VERDICT)

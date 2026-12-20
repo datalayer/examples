@@ -7,9 +7,9 @@ owner, Sarah, launches an accounting agent connected to Odoo and shares it with
 two pharmacists: Leo works in Company A, Mia in Company B. Each may only list and
 approve the invoices of their own company.
 
-    python benchmark_shared_accounting.py cases             # what is checked, by group
-    python benchmark_shared_accounting.py rehearse          # offline: no account, no model
-    python benchmark_shared_accounting.py report FILE.json  # read a verdict, by person
+    python shared_accounting.py cases             # what is checked, by group
+    python shared_accounting.py rehearse          # offline: no account, no model
+    python shared_accounting.py report FILE.json  # read a verdict, by person
 
 `report` reads what `rehearse` writes, and what
 `agent-runtimes stages rehearse shared-accounting --json` prints.
