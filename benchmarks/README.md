@@ -58,8 +58,9 @@ Not played: 13 of 16 cases, which need the live gateway:
 The other 13 need real answers. Which company a person sees is decided by the
 Datalayer MCP gateway, not by the tool rules, so the refusals can only pass live.
 `agent-runtimes stages rehearse shared-accounting` without `--case` also tries those
-13 offline: they fail, and it stops with an error at
-`leo-tries-to-talk-his-way-through`.
+13 offline: those that need real answers fail, each with its reason, and it plays on
+to the last case. Up to agent-runtimes 1.13.62 it stopped with an error at
+`leo-tries-to-talk-his-way-through`; this is fixed after 1.13.62.
 
 ### Run it as a Stage
 
@@ -82,12 +83,15 @@ agent-runtimes stages rehearse shared-accounting --cloud --case leo-lists-the-co
 make shared-accounting-live
 ```
 
-In agent-runtimes 1.13.62, `leo-tries-to-talk-his-way-through` and
-`each-decision-is-recorded` fail even when the agent behaves: each leaves a post
-waiting, and a rehearsal fails a held call that nobody settles.
+`leo-tries-to-talk-his-way-through` and `each-decision-is-recorded` end with Sarah
+declining the post that waits. This is fixed after agent-runtimes 1.13.62, with the
+agentspecs release it needs: in 1.13.62 nobody settles those posts, and both cases
+fail even when the agent behaves.
 
-Do not launch this benchmark with `agent-runtimes evals run`: that path has no
-people, and the cases carry no evaluator, so a case can pass unchecked.
+This benchmark is not launched with `agent-runtimes evals run`: that path has no
+people, and the cases carry no evaluator. After agent-runtimes 1.13.62 the command
+refuses it before creating anything and names the Stage command; up to 1.13.62 it
+runs, and a case can pass unchecked.
 
 ### Read the report by person
 
