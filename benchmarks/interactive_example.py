@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 
-"""Interactive eval example for Datalayer.
+"""Interactive benchmark example for Datalayer.
 
-Creates one evalset, five experiments, and three runs per experiment using
+Creates one benchmark (an evalset), five experiments, and three runs per experiment using
 run_mode=interactive. Local and synthetic paths emit live evaluator events for
 Monitoring so interactive behavior is observable in target/evaluator/event views.
 """
@@ -30,7 +30,7 @@ from agent_runtimes.evals.remote import (
 from agent_runtimes.evals.report import write_eval_reports
 
 
-DEFAULT_EVALSET_SPEC_FILE = Path(__file__).with_name('evals_interactive.evalset.json')
+DEFAULT_EVALSET_SPEC_FILE = Path(__file__).with_name('live-assistant.evalset.json')
 DEFAULT_AGENT_SPEC_ID = 'text-normalizer-demo'
 DEFAULT_AGENT_SPEC_IDS = ['text-normalizer-demo', 'text-normalizer-no-codemode-demo']
 DEFAULT_AGENT_SPEC_NAME_BY_ID = {
@@ -42,7 +42,7 @@ BASE_EXPERIMENT_COUNT = 5
 
 def _target_label(args: argparse.Namespace) -> str:
     """What the make target calls this run, e.g. `synthetic-cloudplane` or
-    `cloudagent-cloudplane` (`make evals-<mode>-<agent>-<plane>`): part of every
+    `cloudagent-cloudplane` (`make <mode>-<agent>-<plane>`): part of every
     name the run creates, so a synthetic run is never read as an agent's."""
     agent = 'synthetic' if args.no_agent else f'{args.execution_target}agent'
     return f'{agent}-{args.plane}plane'
@@ -556,7 +556,7 @@ def main() -> None:
         or _generated_evalset_name('sdk', mode_label)
     )
     evalset_description = str(
-        evalset_spec.get('description') or 'Eval created by evals_interactive_example.py'
+        evalset_spec.get('description') or 'Benchmark created by interactive_example.py'
     )
     cases = [
         case for case in (evalset_spec.get('cases') or [])
@@ -609,7 +609,7 @@ def main() -> None:
         print('Done.')
         return
 
-    print('[1/3] Creating evalset...')
+    print('[1/3] Creating benchmark...')
     evalset_payload = client.evals_create_eval_from_spec(
         spec=evalset_spec,
         name=evalset_name,
@@ -622,7 +622,7 @@ def main() -> None:
     evalset_id = str((evalset_payload.get('evalset') or {}).get('id') or '')
     if not evalset_id:
         raise RuntimeError(f'Unexpected evalset response: {evalset_payload}')
-    print(f'Created evalset: {evalset_id} ({evalset_name})')
+    print(f'Created benchmark: {evalset_id} ({evalset_name})')
 
     print('[2/3] Creating experiments...')
     experiment_specs = [
@@ -641,7 +641,7 @@ def main() -> None:
             experiment_payload = client.evals_create_experiment(
                 name=experiment_name,
                 evalset_id=evalset_id,
-                description='Experiment created by evals_interactive_example.py',
+                description='Experiment created by interactive_example.py',
                 status='draft',
                 config={
                     'run_mode': 'interactive',

@@ -12,7 +12,7 @@ approve the invoices of their own company.
     python shared_accounting.py report FILE.json  # read a verdict, by person
 
 `report` reads what `rehearse` writes, and what
-`agent-runtimes stages rehearse shared-accounting --json` prints.
+`agent stages rehearse shared-accounting --json` prints.
 """
 
 from __future__ import annotations

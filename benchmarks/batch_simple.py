@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 
-"""Minimal cloud batch eval execution example.
+"""Minimal cloud batch benchmark example.
 
-Runs the five cases of the evalset spec twice against one agentspec, one sandbox
+Runs the five cases of the benchmark spec twice against one agentspec, one sandbox
 at a time, via `agent_runtimes.evals.remote.execute_evalset_spec`.
 """
 
@@ -19,7 +19,7 @@ from agent_runtimes.evals.remote import (
 )
 
 
-EVALSET_SPEC_FILE = Path(__file__).with_name("evals_batch.evalset.json")
+EVALSET_SPEC_FILE = Path(__file__).with_name("text-normalization.evalset.json")
 AGENTSPEC_ID = "text-normalizer-demo"
 
 
@@ -49,7 +49,7 @@ def main() -> None:
         launch_source="python-batch-example-simple",
         log=print,
     )
-    print(f"Done. Evalset id: {result.get('evalset_id')}")
+    print(f"Done. Benchmark id: {result.get('evalset_id')}")
     print(f"View the benchmark: {benchmark_url(str(result.get('evalset_id') or ''))}")
 
 

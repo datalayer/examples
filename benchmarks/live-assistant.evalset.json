@@ -83,7 +83,7 @@
       "name": "format-json",
       "inputs": {"prompt": "Return valid JSON with keys result and confidence."},
       "expected_output": {"format": "json", "required_keys": ["result", "confidence"]},
-      "evaluators": [{"name": "json_schema", "arguments": {"required_keys": ["result", "confidence"]}}],
+      "evaluators": [{"name": "contains", "arguments": {"tokens": ["\"result\"", "\"confidence\""], "case_sensitive": true}}],
       "metadata": {"channel": "api", "priority": "high"}
     }
   ]

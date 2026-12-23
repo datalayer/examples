@@ -36,8 +36,8 @@ cd datalayer-examples
 10. [Mistral Instruction Tuning](https://github.com/datalayer/examples/tree/main/llm-instruct-tuning-mistral)
 11. [LLM Inference with llama.cpp + LangChain](https://github.com/datalayer/examples/tree/main/llm-inference-llama-cpp-langchain)
 12. [Prompt examples for Jupyter MCP](https://github.com/datalayer/examples/tree/main/prompts)
-13. [Ray CLI examples (`agent-runtimes ray`)](https://github.com/datalayer/examples/tree/main/ray)
-14. [Evals SDK examples (batch + interactive)](https://github.com/datalayer/examples/tree/main/evals)
+13. [Ray CLI examples (`agent ray`)](https://github.com/datalayer/examples/tree/main/ray)
+14. [Benchmarks examples (batch, interactive, the evals of the catalogue, publication)](https://github.com/datalayer/examples/tree/main/benchmarks)
 
 ## PyTorch Examples
 
@@ -51,7 +51,7 @@ It is useful to:
 
 ## Ray CLI Examples
 
-The [ray](https://github.com/datalayer/examples/tree/main/ray) folder contains Python scripts designed to be submitted with the Agent Runtimes Ray CLI (`agent-runtimes ray jobs submit --py @...`).
+The [ray](https://github.com/datalayer/examples/tree/main/ray) folder contains Python scripts designed to be submitted with the Ray CLI of `agent` (`agent ray jobs submit --py @...`).
 
 Included examples:
 
@@ -59,35 +59,35 @@ Included examples:
 2. `pi_monte_carlo.py`: distributed Monte Carlo estimation of pi
 3. `actor_counter.py`: stateful actor pattern with multiple counters
 
-## Evals SDK Examples
+## Benchmarks Examples
 
-The [evals](https://github.com/datalayer/examples/tree/main/evals) folder contains SDK examples for both run modes:
+The [benchmarks](https://github.com/datalayer/examples/tree/main/benchmarks) folder runs benchmarks: a
+fixed set of cases asked to agents and graded with the evals of the catalogue (`contains`, `equals`,
+`llm-judge`…). Every command is under `agent benchmarks`; the catalogue of evals is `agent benchmarks evals`.
 
-1. `evals_batch_example.py`: deterministic case-set execution (`run_mode=batch`)
-2. `evals_interactive_example.py`: event/live-window evaluation (`run_mode=interactive`)
+1. `batch_example.py` and `interactive_example.py`: one benchmark against two agentspecs (`run_mode=batch`
+   and `run_mode=interactive`), compared in the UI and the reports
+2. `evals/`: the evals of the catalogue, and a benchmark graded on this machine (no account)
+3. `publish_example.py`: a benchmark published, a package of its launches, and its leaderboard
+4. `shared_accounting.py`: a benchmark played by people, one accounting agent shared by the owner of a
+   pharmacy group with two pharmacists, each limited to the invoices of their own company
+5. `inspect/`, `harbor/`, `harbor-docker/`: external frameworks imported as benchmarks
 
-Run them with the packaged make targets:
-
-Every target is `make evals-<batch|interactive>-<cloudagent|localagent|synthetic>-<cloudplane|localplane>`:
+The batch and interactive targets are `make <batch|interactive>-<cloudagent|localagent|synthetic>-<cloudplane|localplane>`:
 the mode, where the agent runs (a pool of Datalayer sandboxes, an `agent-runtimes` server on your
 machine, or no agent at all), and which plane the results go to (the Datalayer services, or a
 `plane local` on your machine).
 
 ```bash
-cd evals
+cd benchmarks
 make help
-make evals-batch-synthetic-cloudplane
-make evals-batch-cloudagent-cloudplane
-make evals-batch-localagent-cloudplane
-make evals-interactive-cloudagent-cloudplane
-make evals-batch-cloudagent-localplane
+make evals-ls                        # the evals of the catalogue (offline)
+make evals-evaluate                  # grade a benchmark on this machine (offline)
+make batch-synthetic-cloudplane
+make batch-cloudagent-cloudplane
+make interactive-cloudagent-cloudplane
+make shared-accounting-rehearse      # its offline cases, no account and no model
 ```
-
-### Benchmarks
-
-The [`benchmarks`](benchmarks/README.md) folder has the benchmarks. One is played by people: one accounting agent, shared by the
-owner of a pharmacy group with two pharmacists, each limited to the invoices of their own company.
-In that folder, `make shared-accounting-rehearse` plays its offline cases with no account and no model.
 
 ## CLI
 
