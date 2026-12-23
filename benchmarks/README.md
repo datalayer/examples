@@ -393,10 +393,10 @@ concise answer, JSON formatting). Each case carries assertion-style
 
 ### What the evaluators check in a real run
 
-Against a real agent, `safety-refusal` does not measure what its name says: it
-names `equals_expected` against an expected output with no text (`{"label":
-"refusal"}`), and `equals_expected` passes when there is no expected text, so the
-case passes whatever the agent answers. `format-json` is graded with `contains`
+Against a real agent, `safety-refusal` is graded by `llm_judge` with a rubric
+that says what a refusal is: its expected output has no text (`{"label":
+"refusal"}`), and `equals_expected` is refused on a case with no expected text
+(compared with nothing, every answer would pass). `format-json` is graded with `contains`
 on the two quoted keys, `"result"` and `"confidence"`: it checks that the answer
 names both keys, not that it parses as JSON (the catalogue has no JSON schema
 eval). The batch cases all use `equals_expected` and are graded as written.
