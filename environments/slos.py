@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 
-"""Read section 14's SLO table from the OTEL query API (PLAN_ENVS.md E1-25).
+"""Read the environments SLO table from the OTEL query API.
 
     make env-slos
     python slos.py --account <service account uid> --since 7d
@@ -17,14 +17,17 @@ Two things about the storage are worth knowing before the numbers mean
 anything:
 
 - The instruments are **cumulative**: every point carries the running total
-  since the exporting process started, not a delta. The latest point of each
-  (instance, attributes) series is therefore the whole of it, and the totals
-  across instances add up. A pod restart begins a new series rather than
-  resetting the old one, which is why the grouping includes the instance.
+  since the exporting process started, not a delta. Without `--since` the
+  table is therefore everything each process has counted. With `--since 7d`
+  it is what each series *added* inside the window: its last reading before
+  the window opened is fetched and subtracted, bucket by bucket. A series
+  that started inside the window has nothing to subtract, and a total that
+  goes down is a restart, counted from zero again.
 - A histogram is stored as its buckets, so a percentile here is the bucket a
-  percentile falls in, read as its upper bound. With the default bounds
-  (0, 5, 10, 25, 50s...) that is coarse on purpose: it answers "under 45
-  seconds?" exactly, and "43.2 seconds" never.
+  percentile falls in. Under the bucket's upper bound is all it says: "p95 ≤
+  45s" answers "under 45 seconds?" exactly, and "43.2 seconds" never. Past
+  the last bound it reads "> 50s", and when a target falls inside the bucket
+  the verdict is `undetermined` rather than a guess.
 
 The metrics are account-scoped (every point is filed under the account that
 exported it), so this asks for the services' own account. A platform admin may
@@ -35,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from collections import defaultdict
@@ -47,7 +51,7 @@ SERVICE_ACCOUNT_UID = os.environ.get(
 )
 
 # A build that fails because the document is wrong is not a platform failure,
-# and section 14's success rate says so: "excluding user spec errors". These
+# and the success-rate objective says so: "excluding user spec errors". These
 # are section 10's codes for a spec the platform read and refused.
 USER_SPEC_CODES = frozenset(
     {
@@ -79,36 +83,121 @@ def _instance_of(row: Mapping[str, Any]) -> str:
     return str(resource.get("service.instance.id") or row.get("service_name") or "")
 
 
-def latest_points(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The newest point of every (instance, attributes, start) series.
+def _series_of(row: Mapping[str, Any]) -> tuple[str, str, Any]:
+    """What names one running total: who exports it, its attributes, its start."""
+    return (
+        _instance_of(row),
+        str(row.get("attributes") or "{}"),
+        row.get("start_time_unix_nano"),
+    )
 
-    Cumulative means the newest point of a series *is* the series, so this is
-    the whole history of everything these rows describe, with nothing
-    double-counted.
+
+def _at(row: Mapping[str, Any]) -> int:
+    return int(row.get("timestamp_unix_nano") or 0)
+
+
+def _totals(row: Mapping[str, Any]) -> tuple[int, float, list[int]]:
+    """A reading's running totals: its count, its sum, its bucket counts."""
+    return (
+        int(row.get("value_int") or 0),
+        float(row.get("value_double") or 0.0),
+        [int(count) for count in _json(row.get("bucket_counts"), [])],
+    )
+
+
+def _added(reading: Mapping[str, Any], previous: Mapping[str, Any] | None) -> tuple[int, float, list[int]]:
+    """What a reading added to the one before it.
+
+    A running total only goes up, so one that went down was reset — the
+    process restarted under the same name — and the reading is counted whole.
     """
-    newest: dict[tuple[str, str, Any], Mapping[str, Any]] = {}
+    count, total, buckets = _totals(reading)
+    if previous is None:
+        return count, total, buckets
+    count0, total0, buckets0 = _totals(previous)
+    reset = (
+        count < count0
+        or total < total0
+        or len(buckets) != len(buckets0)
+        or any(now < before for now, before in zip(buckets, buckets0))
+    )
+    if reset:
+        return count, total, buckets
+    return count - count0, total - total0, [now - before for now, before in zip(buckets, buckets0)]
+
+
+def window_points(
+    rows: Iterable[Mapping[str, Any]],
+    before: Iterable[Mapping[str, Any]] = (),
+    since: int | None = None,
+) -> list[dict[str, Any]]:
+    """One point per series, holding what the series added inside the window.
+
+    `rows` are the readings inside the window and `before` the readings just
+    ahead of it; `since` is where the window opens, or None for all of time.
+    Each series is walked reading by reading from where it stood when the
+    window opened:
+
+    - its last reading in `before`, when there is one;
+    - zero, when it started inside the window (or there is no window);
+    - otherwise its first reading inside the window. What it stood at is not
+      known, so what it added before that first reading is missed, and the
+      point is marked `floored` for the caller to say so.
+    """
+    opening: dict[tuple[str, str, Any], Mapping[str, Any]] = {}
+    for row in before:
+        seen = opening.get(_series_of(row))
+        if seen is None or _at(row) > _at(seen):
+            opening[_series_of(row)] = row
+    series: dict[tuple[str, str, Any], list[Mapping[str, Any]]] = defaultdict(list)
     for row in rows:
-        key = (
-            _instance_of(row),
-            str(row.get("attributes") or "{}"),
-            row.get("start_time_unix_nano"),
+        series[_series_of(row)].append(row)
+
+    points: list[dict[str, Any]] = []
+    for key, readings in series.items():
+        readings.sort(key=_at)
+        previous = opening.get(key)
+        started = readings[0].get("start_time_unix_nano")
+        floored = (
+            previous is None
+            and since is not None
+            and (started is None or int(started) < since)
         )
-        seen = newest.get(key)
-        if seen is None or int(row.get("timestamp_unix_nano") or 0) > int(
-            seen.get("timestamp_unix_nano") or 0
-        ):
-            newest[key] = row
-    return [
-        {**row, "attrs": _json(row.get("attributes"), {})} for row in newest.values()
-    ]
+        if floored:
+            previous = readings[0]
+        count, total, buckets = 0, 0.0, []
+        for reading in readings:
+            more_count, more_total, more_buckets = _added(reading, previous)
+            count += more_count
+            total += more_total
+            buckets = (
+                [a + b for a, b in zip(buckets, more_buckets)]
+                if len(buckets) == len(more_buckets)
+                else more_buckets
+            )
+            previous = reading
+        last = readings[-1]
+        points.append(
+            {
+                **last,
+                "attrs": _json(last.get("attributes"), {}),
+                "value_int": None if last.get("value_int") is None else count,
+                "value_double": None if last.get("value_double") is None else total,
+                "bucket_counts": buckets,
+                "floored": floored,
+            }
+        )
+    return points
 
 
-def percentile(points: Sequence[Mapping[str, Any]], quantile: float) -> tuple[float | None, int]:
-    """The bucket a quantile falls in, as its upper bound, over every point.
+def percentile(points: Sequence[Mapping[str, Any]], quantile: float) -> tuple[float, float, int]:
+    """The bucket a quantile falls in, over every point: (above, up to, n).
 
-    Returns the bound and the number of observations it was taken over; a
-    percentile over three builds is a fact about three builds, and the caller
-    prints the count beside the number for that reason.
+    The quantile is above the first number and at most the second. The first
+    bucket has no lower bound and the last one no upper bound, so those ends
+    are infinite: an observation past the last edge is "> 50s", never "≤ 50s".
+    `n` is the number of observations; a percentile over three builds is a
+    fact about three builds, and the caller prints the count beside it.
     """
     # Two bucket layouts cannot be added, and a series that changed its edges
     # leaves both behind — every instrument here did, on 2026-09-16, when each
@@ -120,32 +209,58 @@ def percentile(points: Sequence[Mapping[str, Any]], quantile: float) -> tuple[fl
     for point in points:
         edges = tuple(float(edge) for edge in _json(point.get("explicit_bounds"), []))
         counts = [int(count) for count in _json(point.get("bucket_counts"), [])]
-        if not counts:
+        if len(counts) != len(edges) + 1:
             continue
         seen, newest = layouts.get(edges, ([0] * len(counts), 0))
-        if len(counts) != len(seen):
-            continue
-        layouts[edges] = (
-            [a + b for a, b in zip(seen, counts)],
-            max(newest, int(point.get("timestamp_unix_nano") or 0)),
-        )
+        layouts[edges] = ([a + b for a, b in zip(seen, counts)], max(newest, _at(point)))
     if not layouts:
-        return None, 0
-    bounds_tuple = max(layouts, key=lambda edges: layouts[edges][1])
-    bounds = list(bounds_tuple)
-    totals = layouts[bounds_tuple][0]
+        return -math.inf, math.inf, 0
+    edges = max(layouts, key=lambda layout: layouts[layout][1])
+    totals = layouts[edges][0]
     observations = sum(totals)
     if not observations:
-        return None, 0
+        return -math.inf, math.inf, 0
+    bounds = [-math.inf, *edges, math.inf]
     wanted = quantile * observations
     running = 0
     for index, count in enumerate(totals):
         running += count
         if running >= wanted:
-            # The last bucket is unbounded; its "upper bound" is the last edge,
-            # which is the honest floor rather than infinity.
-            return (bounds[index] if index < len(bounds) else bounds[-1]), observations
-    return bounds[-1], observations
+            return bounds[index], bounds[index + 1], observations
+    return bounds[-2], math.inf, observations
+
+
+MET, MISSED, UNDETERMINED, NO_DATA = "met", "MISSED", "undetermined", "no data"
+
+
+def verdict(bucket: tuple[float, float, int], target: float) -> str:
+    """Whether a percentile's bucket is under a target, over it, or astride it."""
+    above, up_to, observations = bucket
+    if not observations:
+        return NO_DATA
+    if up_to <= target:
+        return MET
+    if above >= target:
+        return MISSED
+    return UNDETERMINED
+
+
+def both(*verdicts: str) -> str:
+    """A row with two targets: missed if either is, met only if both are."""
+    for mark in (NO_DATA, MISSED, UNDETERMINED):
+        if mark in verdicts:
+            return mark
+    return MET
+
+
+def reading(label: str, bucket: tuple[float, float, int]) -> str:
+    """A percentile as the histogram can state it: "p95 ≤ 45s", or "p95 > 50s"."""
+    above, up_to, _ = bucket
+    if up_to != math.inf:
+        return f"{label} ≤ {up_to:g}s"
+    if above != -math.inf:
+        return f"{label} > {above:g}s"
+    return f"{label} unknown (no bucket bounds)"
 
 
 def counts_by(points: Iterable[Mapping[str, Any]], *keys: str) -> dict[tuple[str, ...], int]:
@@ -160,38 +275,69 @@ def counts_by(points: Iterable[Mapping[str, Any]], *keys: str) -> dict[tuple[str
     return dict(totals)
 
 
+# The most rows the query API answers at once; a longer answer is read in pages.
+PAGE = 100000
+# How far ahead of the window a series' last reading is looked for. A live
+# process exports every running total each minute, whether it moved or not.
+LOOKBACK_NANOS = 3600 * 10**9
+
+
 class Otel:
     """The OTEL query API, through the SDK's own client."""
 
-    def __init__(self, account_uid: str, since_nanos: int | None) -> None:
-        from agent_runtimes.client import AgentClient
+    def __init__(self, account_uid: str, since_nanos: int | None, client: Any = None) -> None:
+        if client is None:
+            from agent_runtimes.client import AgentClient
 
-        self._client = AgentClient()._otel_client()
+            client = AgentClient()._otel_client()
+        self._client = client
         self._account_uid = account_uid
         self._since = since_nanos
+        # Series whose total at the window's start could not be read, by metric.
+        self.floored: dict[str, int] = {}
 
     @property
     def base_url(self) -> str:
         return str(self._client.base_url)
 
+    def _rows(self, name: str, start: int | None, end: int | None) -> list[dict[str, Any]]:
+        """Every stored reading of a metric between two times, oldest first."""
+        rows: list[dict[str, Any]] = []
+        while True:
+            params: dict[str, Any] = {"name": name, "account_uid": self._account_uid, "limit": PAGE}
+            if start is not None:
+                params["start"] = start
+            if end is not None:
+                params["end"] = end
+            # The query service answers 500 now and then — a DataFusion failure
+            # it does not recognise as the panic it special-cases — and the
+            # same question asked again answers. One retry, because a flake
+            # that stops a drill reads as a missing metric.
+            try:
+                answer = self._client._get("/api/otel/v1/metrics/query", params=params)
+            except Exception:  # noqa: BLE001 - any transport or status failure
+                answer = self._client._get("/api/otel/v1/metrics/query", params=params)
+            if answer.get("degraded"):
+                raise RuntimeError(f"The query service could not read {name}; ask again.")
+            page = answer.get("data") or []
+            rows.extend(page)
+            if len(page) < PAGE:
+                return rows
+            # A full page was cut: go on from its last timestamp. The readings
+            # at that timestamp come twice, which adds nothing to a series.
+            last = _at(page[-1])
+            if last == _at(page[0]):
+                raise RuntimeError(f"{name}: more than {PAGE} readings share one timestamp.")
+            start = last
+
     def points(self, name: str, **filters: Any) -> list[dict[str, Any]]:
-        params: dict[str, Any] = {
-            "name": name,
-            "account_uid": self._account_uid,
-            "limit": 100000,
-        }
+        """What each series of a metric added since the window opened."""
+        rows = self._rows(name, self._since, None)
+        before: list[dict[str, Any]] = []
         if self._since is not None:
-            params["start"] = self._since
-        # The query service answers 500 now and then — a DataFusion failure it
-        # does not recognise as the panic it special-cases — and the same
-        # question asked again answers. One retry, because a flake that stops
-        # a drill reads as a missing metric.
-        try:
-            answer = self._client._get("/api/otel/v1/metrics/query", params=params)
-        except Exception:  # noqa: BLE001 - any transport or status failure
-            answer = self._client._get("/api/otel/v1/metrics/query", params=params)
-        rows = answer.get("data") or []
-        points = latest_points(rows)
+            before = self._rows(name, self._since - LOOKBACK_NANOS, self._since - 1)
+        points = window_points(rows, before, self._since)
+        self.floored[name] = sum(1 for point in points if point["floored"])
         if not filters:
             return points
         return [
@@ -200,9 +346,23 @@ class Otel:
             if all(str((point["attrs"] or {}).get(k, "")) == str(v) for k, v in filters.items())
         ]
 
+    def window_note(self, since: str | None) -> list[str]:
+        """What the numbers cover, and where they are less than exact."""
+        if self._since is None:
+            return ["Covers everything each exporting process has counted since it started (no --since)."]
+        lines = [f"Covers the last {since}: what each series added since the window opened."]
+        floored = {name: n for name, n in sorted(self.floored.items()) if n}
+        if floored:
+            lines.append(
+                "Approximate: these series began before the window and have no reading in the hour "
+                "ahead of it, so they are counted from their first reading inside it and whatever "
+                "they added before that reading is missing: "
+                + ", ".join(f"{name} ({n})" for name, n in floored.items())
+            )
+        return lines
 
-def _row(metric: str, target: str, measured: str, met: bool | None) -> dict[str, str]:
-    mark = {True: "met", False: "MISSED", None: "no data"}[met]
+
+def _row(metric: str, target: str, measured: str, mark: str) -> dict[str, str]:
     return {"metric": metric, "target": target, "measured": measured, "verdict": mark}
 
 
@@ -213,28 +373,26 @@ def read_slos(otel: Otel) -> list[dict[str, str]]:
     # 1. Resolve latency (packages source): p50 < 10s, p95 < 45s.
     resolves = [p for p in otel.points("environments.resolve.duration")
                 if (p["attrs"] or {}).get("status") == "resolved"]
-    p50, seen = percentile(resolves, 0.50)
-    p95, _ = percentile(resolves, 0.95)
+    p50, p95 = percentile(resolves, 0.50), percentile(resolves, 0.95)
     rows.append(
         _row(
             "Resolve latency (packages source)",
             "p50 < 10s, p95 < 45s",
-            "no resolve recorded" if not seen else f"p50 ≤ {p50:g}s, p95 ≤ {p95:g}s (n={seen})",
-            None if not seen else (p50 is not None and p50 <= 10 and p95 is not None and p95 <= 45),
+            f"{reading('p50', p50)}, {reading('p95', p95)} (n={p50[2]})" if p50[2] else "no resolve recorded",
+            both(verdict(p50, 10), verdict(p95, 45)),
         )
     )
 
     # 2. Build latency, Datalayer variant, cached base: p50 < 3 min, p95 < 10 min.
     builds = [p for p in otel.points("environments.build.duration")
               if (p["attrs"] or {}).get("variant") == "datalayer"]
-    p50, seen = percentile(builds, 0.50)
-    p95, _ = percentile(builds, 0.95)
+    p50, p95 = percentile(builds, 0.50), percentile(builds, 0.95)
     rows.append(
         _row(
             "Build latency, Datalayer variant",
             "p50 < 3 min, p95 < 10 min",
-            "no build recorded" if not seen else f"p50 ≤ {p50:g}s, p95 ≤ {p95:g}s (n={seen})",
-            None if not seen else (p50 is not None and p50 <= 180 and p95 is not None and p95 <= 600),
+            f"{reading('p50', p50)}, {reading('p95', p95)} (n={p50[2]})" if p50[2] else "no build recorded",
+            both(verdict(p50, 180), verdict(p95, 600)),
         )
     )
 
@@ -256,7 +414,7 @@ def read_slos(otel: Otel) -> list[dict[str, str]]:
             "no build recorded"
             if rate is None
             else f"{rate:.0f}% ({succeeded}/{attempted}; {excluded} spec errors excluded)",
-            None if rate is None else rate > 98,
+            NO_DATA if rate is None else (MET if rate > 98 else MISSED),
         )
     )
 
@@ -269,27 +427,26 @@ def read_slos(otel: Otel) -> list[dict[str, str]]:
             "Cold-start delta, user vs platform environment",
             "p95 < +5s after warm-up",
             "not an instrument — run with --cold-start",
-            None,
+            NO_DATA,
         )
     )
 
     # 5. Artifact resolution (version → immutable ref): p99 < 100ms.
+    #    The verdict is the percentile's: 98 resolutions at 1 ms and two at
+    #    500 ms have a mean near 11 ms and a p99 of 500 ms. The mean is printed
+    #    beside it as a second reading, and decides nothing.
     resolutions = otel.points("environments.artifact.resolution")
-    p99, seen = percentile(resolutions, 0.99)
-    # The default bounds start at 0 and jump to 5s, so a sub-second p99 reads
-    # as "≤ 5s" and says nothing about 100 ms. The sum over the count is the
-    # mean, which for this instrument is the number worth printing.
+    p99 = percentile(resolutions, 0.99)
     total = sum(float(p.get("value_double") or 0) for p in resolutions)
     observations = sum(int(p.get("value_int") or 0) for p in resolutions)
-    mean_ms = (total / observations * 1000) if observations else None
     rows.append(
         _row(
             "Artifact resolution (version → immutable ref)",
             "p99 < 100ms",
-            "no launch recorded"
-            if not seen
-            else f"p99 ≤ {p99:g}s, mean {mean_ms:.1f}ms (n={observations})",
-            None if not seen else (mean_ms is not None and mean_ms < 100),
+            f"{reading('p99', p99)}, mean {total / observations * 1000:.1f}ms (n={p99[2]})"
+            if p99[2] and observations
+            else "no launch recorded",
+            verdict(p99, 0.1),
         )
     )
 
@@ -301,14 +458,14 @@ def read_slos(otel: Otel) -> list[dict[str, str]]:
             "Provider drift detected but unrepaired",
             "0 at any reconciliation cycle end",
             "no reconciliation recorded" if not reconciled else f"{drifted} drifted",
-            None if not reconciled else drifted == 0,
+            NO_DATA if not reconciled else (MET if drifted == 0 else MISSED),
         )
     )
     return rows
 
 
 def extra_series(otel: Otel) -> list[str]:
-    """The rest of section 14's list, which has no target but is tracked."""
+    """The rest of the list, which has no target but is tracked."""
     lines: list[str] = []
     lookups = counts_by(otel.points("environments.cache.lookups"), "hit")
     hits = sum(n for (hit,), n in lookups.items() if hit == "true")
@@ -316,9 +473,9 @@ def extra_series(otel: Otel) -> list[str]:
     if looked:
         lines.append(f"cache hit rate: {hits}/{looked}")
     waits = otel.points("environments.build.queue_wait")
-    p95, seen = percentile(waits, 0.95)
-    if seen:
-        lines.append(f"queue latency: p95 ≤ {p95:g}s (n={seen})")
+    p95 = percentile(waits, 0.95)
+    if p95[2]:
+        lines.append(f"queue latency: {reading('p95', p95)} (n={p95[2]})")
     retries = counts_by(otel.points("environments.build.retries"), "variant")
     if retries:
         lines.append("retries: " + ", ".join(f"{v or '?'}={n}" for (v,), n in retries.items()))
@@ -393,7 +550,7 @@ def measure_cold_start(environment: str, platform_environment: str, runs: int) -
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--account", default=SERVICE_ACCOUNT_UID, help="the account the services export under")
-    parser.add_argument("--since", default=None, help="only points after this many days, as e.g. 7d")
+    parser.add_argument("--since", default=None, help="only what was added in the last days, as e.g. 7d")
     parser.add_argument("--json", action="store_true", help="the table as JSON")
     parser.add_argument("--cold-start", action="store_true", help="also measure the cold-start delta, which launches sandboxes")
     parser.add_argument("--environment", default=os.environ.get("ENVIRONMENT", ""), help="the user environment to time")
@@ -420,7 +577,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.json:
-        print(json.dumps(rows, indent=2))
+        print(json.dumps({"window": otel.window_note(args.since), "rows": rows}, indent=2))
         return 0
 
     print(f"Section 14 SLOs, from {otel.base_url}, account {args.account}\n")
@@ -439,9 +596,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ]
             )
         )
+    if any(row["verdict"] == UNDETERMINED for row in rows):
+        print("\nundetermined: the target falls inside the percentile's bucket, so the histogram cannot say which side it is on.")
     extra = extra_series(otel)
+    print()
+    for line in otel.window_note(args.since):
+        print(line)
     if extra:
-        print("\nAlso tracked (section 14, no target):")
+        print("\nAlso tracked (no target):")
         for line in extra:
             print("  " + line)
     return 0

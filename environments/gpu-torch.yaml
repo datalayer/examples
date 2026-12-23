@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 #
-# PyTorch on a GPU (PLAN_ENV.md E2-17).
+# PyTorch on a GPU.
 #
 # A GPU class runs on the providers that have GPUs, so the version is built for
 # Daytona, never for Datalayer, whose nodes have none yet. The GPU is baked into

@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 
-"""Launch a sandbox of a User Environment, pinned to a version (PLAN_ENV.md E1-26).
+"""Launch a sandbox of a User Environment, pinned to a version.
 
     ENVIRONMENT=ada/geospatial-analysis VERSION=1 python launch.py
 

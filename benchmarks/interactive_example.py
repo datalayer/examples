@@ -272,7 +272,16 @@ def _build_case_results(
 
 
 def _expected_case_text(case: dict[str, Any]) -> str:
-    return str((case.get('expected_output') or {}).get('text') or '')
+    """The case's expected answer as text, or '' when it names none.
+
+    An evalset writes it either way: `"expected_output": "Paris"`, or
+    `"expected_output": {"text": "PARIS"}`. An object without `text` (a
+    refusal label, a list of tokens to contain) has no expected text.
+    """
+    expected = case.get('expected_output')
+    if isinstance(expected, dict):
+        expected = expected.get('text')
+    return '' if expected is None else str(expected)
 
 
 def _failing_output_text(case: dict[str, Any]) -> str:
@@ -281,8 +290,8 @@ def _failing_output_text(case: dict[str, Any]) -> str:
     input_text = str((case.get('inputs') or {}).get('text') or '')
     if input_text and input_text != expected_text:
         return input_text
-    marker = f'{expected_text} (incorrect)'.strip()
-    return marker or 'incorrect'
+    # Never the expected text with a suffix: `contains` would still pass it.
+    return '(no usable answer — regressed run)'
 
 
 def _build_case_outputs(
@@ -312,7 +321,10 @@ def _build_case_outputs(
     outputs: list[dict[str, Any]] = []
     for case, outcome in zip(cases, breakdown):
         if outcome.get('passed'):
-            outputs.append({'text': _expected_case_text(case)})
+            # The interactive cases name no expected text (they say what an
+            # answer must contain, or be), so a passing answer is built from
+            # what they do say.
+            outputs.append({'text': _expected_case_text(case) or _synthetic_pass_text(case)})
         else:
             outputs.append({'text': _failing_output_text(case)})
     return outputs

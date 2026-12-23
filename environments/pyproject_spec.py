@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 
-"""Put a project's pyproject.toml and uv.lock in an Environment spec (PLAN_ENV.md E3-08).
+"""Put a project's pyproject.toml and uv.lock in an Environment spec.
 
     make pyproject.yaml
     python pyproject_spec.py pyproject > pyproject.yaml
@@ -20,6 +20,8 @@ keeps them as files and writes the spec from them.
 from __future__ import annotations
 
 import argparse
+import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -51,13 +53,33 @@ spec:
 {lock}
   commands:
     postInstall:
-      - python -c "{check}"
+      - |-
+{command}
 """
 
 
 def _block(text: str) -> str:
-    """The file as a YAML literal block, eight spaces in."""
+    """Text as the body of a YAML literal block, eight spaces in."""
     return "\n".join(("        " + line).rstrip() for line in text.splitlines())
+
+
+def render(folder: str, name: str, title: str, check: str, pyproject: str, lock: str) -> str:
+    """The spec, with whatever the title and the check contain kept as text.
+
+    A title is free text and a check is Python, so either may hold what YAML
+    reads as syntax: `Analysis: customers`, `print("status: ready")`. The title
+    goes in as a double-quoted string (a JSON string is one), and the command
+    as a literal block, where nothing is syntax. The shell quoting of the
+    check is `shlex.quote`'s.
+    """
+    return SPEC.format(
+        folder=folder,
+        name=name,
+        title=json.dumps(title, ensure_ascii=False),
+        command=_block("python -c " + shlex.quote(check)),
+        content=_block(pyproject),
+        lock=_block(lock),
+    )
 
 
 def main() -> None:
@@ -76,13 +98,13 @@ def main() -> None:
     if not lock.exists():
         sys.exit(f"No {lock}: run `uv lock` in {arguments.folder} first")
     sys.stdout.write(
-        SPEC.format(
+        render(
             folder=arguments.folder,
             name=arguments.name,
             title=arguments.title,
-            check=arguments.check.replace('"', '\\"'),
-            content=_block((root / "pyproject.toml").read_text(encoding="utf-8")),
-            lock=_block(lock.read_text(encoding="utf-8")),
+            check=arguments.check,
+            pyproject=(root / "pyproject.toml").read_text(encoding="utf-8"),
+            lock=lock.read_text(encoding="utf-8"),
         )
     )
 

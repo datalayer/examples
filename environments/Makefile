@@ -2,7 +2,7 @@ SHELL := /bin/bash
 
 .DEFAULT_GOAL := help
 
-# One environment, from a document to a sandbox running it (PLAN_ENV.md E1-26).
+# One environment, from a document to a sandbox running it.
 #
 #   make env-create            # the environment and its first draft version
 #   make env-resolve           # the lock: every package pinned, with hashes
@@ -24,7 +24,7 @@ ENVIRONMENT_FILE ?= geospatial.yaml
 ENVIRONMENT ?=
 VERSION ?= 1
 # The variants to build. Datalayer is the one Datalayer builds itself; modal
-# and daytona build at their provider with your own account (D-8).
+# and daytona build at their provider with your own account.
 VARIANT ?= datalayer
 # A partially ready version is promoted only with each unavailable variant
 # named, so nobody promotes one by accident (section 9). This document's
@@ -138,9 +138,14 @@ env-promote: ## Make this version the one new sandboxes start from
 	@$(CLOUD_PLANE) $(ENVS) promote $(VERSION_REF) \
 		$(foreach variant,$(ACKNOWLEDGE),--acknowledge $(variant)) $(OUT)
 
-env-launch: ## A sandbox of the promoted version, through the Python SDK
+# VERSION defaults to 1 for the targets that act on a version. A launch is
+# pinned only to a VERSION you gave, on the command line or in the environment;
+# without one, launch.py starts the promoted version.
+LAUNCH_VERSION = $(if $(filter file,$(origin VERSION)),VERSION=,VERSION=$(VERSION))
+
+env-launch: ## A sandbox of the promoted version (or of VERSION, when you give one), through the Python SDK
 	$(NEEDS_ENVIRONMENT)
-	@$(CLOUD_PLANE) ENVIRONMENT=$(ENVIRONMENT) VERSION=$(VERSION) python launch.py
+	@$(CLOUD_PLANE) ENVIRONMENT=$(ENVIRONMENT) $(LAUNCH_VERSION) python launch.py
 
 env-rollback: ## Promote the newest ready version older than the promoted one; rebuilds nothing
 	$(NEEDS_ENVIRONMENT)
@@ -180,7 +185,7 @@ walkthrough: ## create, resolve, build, try, promote, launch — the flow, in or
 	$(MAKE) env-build-datalayer ENVIRONMENT=$(ENVIRONMENT) VERSION=$(VERSION); \
 	$(MAKE) env-try ENVIRONMENT=$(ENVIRONMENT) VERSION=$(VERSION); \
 	$(MAKE) env-promote ENVIRONMENT=$(ENVIRONMENT) VERSION=$(VERSION) ACKNOWLEDGE="$(ACKNOWLEDGE)"; \
-	$(MAKE) env-launch ENVIRONMENT=$(ENVIRONMENT) VERSION=$(VERSION)
+	$(MAKE) env-launch ENVIRONMENT=$(ENVIRONMENT)
 
 # ---- the same, on `plane local` -------------------------------------------------------
 

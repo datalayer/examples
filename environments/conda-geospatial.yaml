@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 #
-# A User Environment brought as a conda `environment.yml` (PLAN_ENV.md E3-02).
+# A User Environment brought as a conda `environment.yml`.
 #
 # The file is solved once, with `micromamba`, into an explicit lock — one
 # `package-url#hash` line per package — and every variant installs that lock

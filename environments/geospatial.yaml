@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 #
-# A User Environment: the geospatial stack of PLAN_ENV.md section 4.1.
+# A User Environment: the geospatial stack.
 #
 # Written once, resolved once into a lock, and built into an immutable
 # artifact per variant — so the Datalayer sandbox and the Modal one install

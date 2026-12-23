@@ -411,9 +411,16 @@ eval). The batch cases all use `equals_expected` and are graded as written.
   the **agent output** and **pass rate** differ.
 - In synthetic (`--synthetic`) mode the representative output reflects run
   quality: a healthy run returns the expected answer, while a regressed/failed
-  run returns the un-normalized input (batch) or a placeholder refusal
-  (interactive). That is why a lower-`pass_rate` run visibly shows a worse
-  output next to the same prompt.
+  run returns the un-normalized input (batch, or a placeholder when the case
+  has no input text) or a placeholder (interactive). That is why a
+  lower-`pass_rate` run visibly shows a worse output next to the same prompt.
+- The expected answer is read from either way an evalset writes it:
+  `"expected_output": "Paris"` or `"expected_output": {"text": "PARIS"}`, so
+  `--evalset-spec-file` takes `data-analysis-agent.evalset.json` and
+  `evals/capitals.evalset.json` as well as the default. A case that names no
+  expected text (the interactive ones say what an answer must contain, or be)
+  gets a passing answer built from what it does say: the tokens to contain,
+  the JSON keys, a refusal.
 - In **real (agent-backed)** runs every case is sent to the agent and its answer
   graded by the case's own evaluators.
 

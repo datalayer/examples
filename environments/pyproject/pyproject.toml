@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 #
-# A project brought with its own uv.lock (PLAN_ENV.md E3-01, E3-08).
+# A project brought with its own uv.lock.
 #
 # Datalayer never re-resolves this lock: it checks that uv.lock still matches
 # this file and exports it. So the lock has to hold what a sandbox needs to
