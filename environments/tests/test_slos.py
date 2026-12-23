@@ -274,3 +274,45 @@ def test_a_degraded_answer_is_not_read_as_no_data():
 
     with pytest.raises(RuntimeError):
         slos.Otel("account", None, client=Degraded([])).points("environments.builds")
+
+
+# ---- after the second review ------------------------------------------------------
+
+
+def test_a_bucket_that_ends_on_the_target_does_not_prove_a_strict_target_met():
+    # 100 resolutions in the bucket that ends at 100ms: any may be 100ms itself.
+    on_the_edge = slos.percentile([histogram([0, 0, 0, 0, 100, 0, 0, 0, 0], BOUNDS_MS)], 0.99)
+    assert on_the_edge == (0.075, 0.1, 100)
+    assert slos.verdict(on_the_edge, 0.1) == slos.UNDETERMINED
+    below = slos.percentile([histogram([0, 0, 0, 100, 0, 0, 0, 0, 0], BOUNDS_MS)], 0.99)
+    assert slos.verdict(below, 0.1) == slos.MET
+
+
+def test_two_layouts_of_the_same_length_are_two_series():
+    # Same exporter, attributes and start; the edges changed between readings.
+    before = [histogram([4, 0], [10], at=SINCE - 5, start=1)]
+    rows = [histogram([4, 1], [10], at=SINCE + 2, start=1), histogram([0, 3], [100], at=SINCE + 6, start=1)]
+    points = slos.window_points(rows, before, SINCE)
+    by_edges = {point["explicit_bounds"]: point["bucket_counts"] for point in points}
+    # Never [4, 4] under the newer edges: each layout keeps its own counts.
+    assert by_edges[json.dumps([10])] == [0, 1]
+    assert json.dumps([100]) in by_edges
+    assert len(points) == 2
+
+
+def test_a_reconciliation_counter_that_did_not_move_is_no_data():
+    def drift_row(points):
+        rows = slos.read_slos(Fixed({"environments.artifacts.reconciled": points}))
+        return next(row for row in rows if row["metric"].startswith("Provider drift"))
+
+    still = only(
+        slos.window_points(
+            [counter(7, at=SINCE + 3, start=1, outcome="drifted")],
+            [counter(7, at=SINCE - 3, start=1, outcome="drifted")],
+            SINCE,
+        )
+    )
+    assert still["value_int"] == 0
+    assert drift_row([still])["verdict"] == slos.NO_DATA
+    clean = only(slos.window_points([counter(2, at=SINCE + 3, start=SINCE + 1, outcome="clean")], [], SINCE))
+    assert drift_row([clean])["verdict"] == slos.MET

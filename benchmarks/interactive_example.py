@@ -288,10 +288,14 @@ def _failing_output_text(case: dict[str, Any]) -> str:
     """Return an output that will *not* satisfy the case under grading."""
     expected_text = _expected_case_text(case)
     input_text = str((case.get('inputs') or {}).get('text') or '')
-    if input_text and input_text != expected_text:
-        return input_text
-    # Never the expected text with a suffix: `contains` would still pass it.
-    return '(no usable answer — regressed run)'
+    # Never an answer that holds the expected text, whatever its case:
+    # `contains` would still pass it ("Paris, France" for "Paris", or a
+    # placeholder with "no" in it for an expected "no").
+    wanted = expected_text.strip().casefold()
+    for candidate in (input_text, '(regressed run)'):
+        if candidate and not (wanted and wanted in candidate.casefold()):
+            return candidate
+    return ''
 
 
 def _build_case_outputs(
@@ -733,13 +737,14 @@ def main() -> None:
                 if intentional_failure or run_pass_rate < 1.0:
                     interaction_output = {
                         'synthetic': True,
-                        'text': '(no usable answer — regressed run)',
+                        'text': _failing_output_text(representative_case),
                         'expected_output': expected_output,
                     }
                 else:
                     interaction_output = {
                         'synthetic': True,
-                        'text': _synthetic_pass_text(representative_case),
+                        'text': _expected_case_text(representative_case)
+                        or _synthetic_pass_text(representative_case),
                         'expected_output': expected_output,
                     }
                 run_report: dict[str, Any] = {

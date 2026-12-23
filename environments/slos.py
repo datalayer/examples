@@ -83,12 +83,18 @@ def _instance_of(row: Mapping[str, Any]) -> str:
     return str(resource.get("service.instance.id") or row.get("service_name") or "")
 
 
-def _series_of(row: Mapping[str, Any]) -> tuple[str, str, Any]:
-    """What names one running total: who exports it, its attributes, its start."""
+def _series_of(row: Mapping[str, Any]) -> tuple[str, str, Any, str]:
+    """What names one running total: who exports it, its attributes, its start,
+    and its bucket edges.
+
+    The edges are part of the name: two layouts of the same number of buckets
+    must not be added bucket by bucket, nor one subtracted from the other.
+    """
     return (
         _instance_of(row),
         str(row.get("attributes") or "{}"),
         row.get("start_time_unix_nano"),
+        str(row.get("explicit_bounds") or ""),
     )
 
 
@@ -144,12 +150,12 @@ def window_points(
       known, so what it added before that first reading is missed, and the
       point is marked `floored` for the caller to say so.
     """
-    opening: dict[tuple[str, str, Any], Mapping[str, Any]] = {}
+    opening: dict[tuple[str, str, Any, str], Mapping[str, Any]] = {}
     for row in before:
         seen = opening.get(_series_of(row))
         if seen is None or _at(row) > _at(seen):
             opening[_series_of(row)] = row
-    series: dict[tuple[str, str, Any], list[Mapping[str, Any]]] = defaultdict(list)
+    series: dict[tuple[str, str, Any, str], list[Mapping[str, Any]]] = defaultdict(list)
     for row in rows:
         series[_series_of(row)].append(row)
 
@@ -234,11 +240,16 @@ MET, MISSED, UNDETERMINED, NO_DATA = "met", "MISSED", "undetermined", "no data"
 
 
 def verdict(bucket: tuple[float, float, int], target: float) -> str:
-    """Whether a percentile's bucket is under a target, over it, or astride it."""
+    """Whether a percentile's bucket is under a target, over it, or astride it.
+
+    The targets are strict ("p99 < 100ms") and a bucket holds its upper edge,
+    so a bucket that ends on the target may hold an observation equal to it:
+    only one that ends below the target proves the target met.
+    """
     above, up_to, observations = bucket
     if not observations:
         return NO_DATA
-    if up_to <= target:
+    if up_to < target:
         return MET
     if above >= target:
         return MISSED
@@ -453,12 +464,15 @@ def read_slos(otel: Otel) -> list[dict[str, str]]:
     # 6. Provider drift detected but unrepaired: 0 at any cycle end.
     reconciled = counts_by(otel.points("environments.artifacts.reconciled"), "outcome")
     drifted = sum(n for (outcome,), n in reconciled.items() if outcome == "drifted")
+    # A counter that did not move in the window is still a point, of zero:
+    # what says a reconciliation happened is the sum, not the points.
+    cycles = sum(reconciled.values())
     rows.append(
         _row(
             "Provider drift detected but unrepaired",
             "0 at any reconciliation cycle end",
-            "no reconciliation recorded" if not reconciled else f"{drifted} drifted",
-            NO_DATA if not reconciled else (MET if drifted == 0 else MISSED),
+            "no reconciliation recorded" if not cycles else f"{drifted} drifted",
+            NO_DATA if not cycles else (MET if drifted == 0 else MISSED),
         )
     )
     return rows

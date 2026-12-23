@@ -92,3 +92,26 @@ def test_interactive_cases_selected_to_fail_do_fail():
     )
     results = results_by_name(spec, outputs)
     assert not any(result["passed"] for result in results.values())
+
+
+@pytest.mark.parametrize("module", [batch_example, interactive_example])
+@pytest.mark.parametrize(
+    "case",
+    [
+        # The placeholder itself would hold an expected "no".
+        {"inputs": {"text": "Is it open?"}, "expected_output": "no"},
+        # The input holds the expected answer.
+        {"inputs": {"text": "Paris, France"}, "expected_output": "Paris"},
+        {"inputs": {"text": "PARIS, France"}, "expected_output": {"text": "paris"}},
+        {"inputs": {"text": "regressed run or not?"}, "expected_output": "r"},
+    ],
+)
+def test_a_failing_answer_never_holds_the_expected_text(module, case):
+    failing = module._failing_output_text(case)
+    assert module._expected_case_text(case).casefold() not in failing.casefold()
+
+
+def test_an_interactive_case_that_names_its_answer_is_answered_with_it():
+    case = {"id": "capital", "inputs": {"text": "Capital of France?"}, "expected_output": "Paris"}
+    [output] = interactive_example._build_case_outputs([case], 1.0, "completed", run_seed="t")
+    assert output["text"] == "Paris"
