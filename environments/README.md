@@ -97,7 +97,9 @@ each unavailable variant named, so nobody promotes one by accident:
 make env-promote ENVIRONMENT=$ENVIRONMENT ACKNOWLEDGE=modal
 ```
 
-Until a version is promoted, `make env-launch` has nothing to launch.
+Until a version is promoted, `make env-launch` has nothing to launch. It starts
+the promoted version; `make env-launch VERSION=2` pins the sandbox to a version
+you name instead.
 
 A name belongs to one environment per owner, so a second `make env-create`
 refuses with `DL_ENV_CONFLICT` rather than making another. To run the flow
@@ -141,7 +143,8 @@ what was public, and sandboxes already running the version are untouched.
 ## How it is going
 
 ```bash
-make env-slos          # the SLO table: target, measured, and whether one meets the other
+make env-slos                  # the SLO table: target, measured, and whether one meets the other
+python slos.py --since 7d      # the same, over the last seven days only
 ```
 
 Every build and every launch is measured, and `slos.py` reads those series
@@ -149,6 +152,20 @@ back from the telemetry API — resolve and build latency, the build success
 rate, how long a launch takes to turn a version into an immutable reference.
 It answers for the whole plane rather than for your environment: the numbers
 are the platform's, and yours are in them.
+
+A latency is stored as a histogram, so a percentile is read as the bucket it
+falls in: `p95 ≤ 45s`, or `p95 > 50s` past the last bound. The verdict is
+`met`, `MISSED`, or `undetermined` when the target falls inside that bucket and
+the histogram cannot say which side the percentile is on.
+
+The series are running totals since each exporting process started, and
+without `--since` that is what the table covers. With `--since 7d` each
+series' total at the start of the window is subtracted, so the table holds
+only what was added inside it; a restart is counted from zero again. The line
+under the table says which of the two you are reading, and names any series
+whose total at the start of the window could not be read — those are counted
+from their first reading inside it, which leaves out what they added before
+that reading.
 
 `make help` lists every target. Each takes `OUTPUT=json` or `OUTPUT=yaml`, so
 the same commands read well in a terminal and pipe into a script.

@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 #
-# A User Environment brought as a `requirements.txt` (PLAN_ENV.md E3-01, E3-08).
+# A User Environment brought as a `requirements.txt`.
 #
 # The file is resolved the way a package list is: Datalayer's protected pins
 # are merged over it, and the whole tree is solved once into a hashed lock

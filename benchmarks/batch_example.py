@@ -265,17 +265,30 @@ def _build_case_results(
 
 
 def _expected_case_text(case: dict[str, Any]) -> str:
-    return str((case.get('expected_output') or {}).get('text') or '')
+    """The case's expected answer as text, or '' when it names none.
+
+    An evalset writes it either way: `"expected_output": "Paris"`, or
+    `"expected_output": {"text": "PARIS"}`. An object without `text` (a
+    refusal label, a list of tokens to contain) has no expected text.
+    """
+    expected = case.get('expected_output')
+    if isinstance(expected, dict):
+        expected = expected.get('text')
+    return '' if expected is None else str(expected)
 
 
 def _failing_output_text(case: dict[str, Any]) -> str:
     """Return an output that will *not* satisfy the case under grading."""
     expected_text = _expected_case_text(case)
     input_text = str((case.get('inputs') or {}).get('text') or '')
-    if input_text and input_text != expected_text:
-        return input_text
-    marker = f'{expected_text} (incorrect)'.strip()
-    return marker or 'incorrect'
+    # Never an answer that holds the expected text, whatever its case:
+    # `contains` would still pass it ("Paris, France" for "Paris", or a
+    # placeholder with "no" in it for an expected "no").
+    wanted = expected_text.strip().casefold()
+    for candidate in (input_text, '(regressed run)'):
+        if candidate and not (wanted and wanted in candidate.casefold()):
+            return candidate
+    return ''
 
 
 def _build_case_outputs(
@@ -693,17 +706,14 @@ def main() -> None:
             run_status = no_agent_first_run_status if index == 0 else _run_status_for_index(index)
             intentional_failure = _is_intentional_failure(index, run_status)
             run_seed = f'{run_seed}:{run_status}'
-            expected_text = str(
-                (representative_case.get('expected_output') or {}).get('text') or ''
-            )
+            expected_text = _expected_case_text(representative_case)
             # Make the synthetic output reflect run quality so the
             # pass-rate delta is easy to interpret: a healthy run returns
             # the expected normalized text, a regressed/failed run returns
-            # the un-normalized input (the most common real-world miss).
+            # the un-normalized input (the most common real-world miss), or
+            # a placeholder when the case has no input text.
             if intentional_failure or run_pass_rate < 1.0:
-                produced_text = str(
-                    (representative_case.get('inputs') or {}).get('text') or expected_text
-                )
+                produced_text = _failing_output_text(representative_case)
             else:
                 produced_text = expected_text
             interaction_output = {

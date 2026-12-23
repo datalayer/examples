@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 #
-# PyTorch on a Modal GPU (PLAN_ENV.md E2-17).
+# PyTorch on a Modal GPU.
 #
 # The same PyTorch environment as gpu-torch.yaml, for Modal. On Modal a GPU is a
 # launch option, not part of the image: the image is built from the CUDA base

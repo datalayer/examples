@@ -2,7 +2,7 @@
 #
 # BSD 3-Clause License
 #
-# A User Environment brought as a Dockerfile (PLAN_ENV.md E3-03).
+# A User Environment brought as a Dockerfile.
 #
 # The Dockerfile names an approved base by its channel, and that is what the
 # build pins to a digest and resolves the lock in. What the Dockerfile itself
