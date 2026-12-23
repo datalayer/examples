@@ -1,8 +1,8 @@
-[![Datalayer](https://assets.datalayer.tech/datalayer-25.svg)](https://datalayer.ai)
+[![Datalayer](https://images.datalayer.io/legacy/datalayer-25.svg)](https://datalayer.ai)
 
 [![Become a Sponsor](https://img.shields.io/static/v1?label=Become%20a%20Sponsor&message=%E2%9D%A4&logo=GitHub&style=flat&color=1ABC9C)](https://github.com/sponsors/datalayer)
 
-# ☰ Datalayer Examples
+# ☰💡 Datalayer Examples
 
 Examples for the modern Datalayer platform: **managed agents for data analysis** with governed execution, durable runtimes, and reproducible outputs.
 
@@ -20,12 +20,7 @@ Read more on [datalayer.ai](https://datalayer.ai) and in the [documentation](htt
 pip install datalayer
 git clone https://github.com/datalayer/examples.git datalayer-examples
 cd datalayer-examples
-jupyter lab
 ```
-
-You can run existing notebooks as-is, then attach local or remote runtimes from JupyterLab.
-
-<img alt="Notebook remote execution" src="https://images.datalayer.io/examples/user-flow-1.png" width="900" />
 
 ## Example Catalog
 
@@ -41,10 +36,10 @@ You can run existing notebooks as-is, then attach local or remote runtimes from 
 10. [Mistral Instruction Tuning](https://github.com/datalayer/examples/tree/main/llm-instruct-tuning-mistral)
 11. [LLM Inference with llama.cpp + LangChain](https://github.com/datalayer/examples/tree/main/llm-inference-llama-cpp-langchain)
 12. [Prompt examples for Jupyter MCP](https://github.com/datalayer/examples/tree/main/prompts)
-13. [Ray CLI examples (`datalayer ray`)](https://github.com/datalayer/examples/tree/main/ray)
-14. [Evals SDK examples (batch + interactive)](https://github.com/datalayer/examples/tree/main/evals)
+13. [Ray CLI examples (`agent ray`)](https://github.com/datalayer/examples/tree/main/ray)
+14. [Benchmarks examples (batch, interactive, the evals of the catalogue, publication)](https://github.com/datalayer/examples/tree/main/benchmarks)
 
-## Highlight: PyTorch Examples
+## PyTorch Examples
 
 The [pytorch](https://github.com/datalayer/examples/tree/main/pytorch) folder includes practical PyTorch baselines, starting with matrix multiplication for CPU/GPU throughput analysis.
 
@@ -56,7 +51,7 @@ It is useful to:
 
 ## Ray CLI Examples
 
-The [ray](https://github.com/datalayer/examples/tree/main/ray) folder contains Python scripts designed to be submitted with the Datalayer Ray CLI (`datalayer ray jobs submit --py @...`).
+The [ray](https://github.com/datalayer/examples/tree/main/ray) folder contains Python scripts designed to be submitted with the Ray CLI of `agent` (`agent ray jobs submit --py @...`).
 
 Included examples:
 
@@ -64,24 +59,34 @@ Included examples:
 2. `pi_monte_carlo.py`: distributed Monte Carlo estimation of pi
 3. `actor_counter.py`: stateful actor pattern with multiple counters
 
-## Evals SDK Examples
+## Benchmarks Examples
 
-The [evals](https://github.com/datalayer/examples/tree/main/evals) folder contains SDK examples for both run modes:
+The [benchmarks](https://github.com/datalayer/examples/tree/main/benchmarks) folder runs benchmarks: a
+fixed set of cases asked to agents and graded with the evals of the catalogue (`contains`, `equals`,
+`llm-judge`…). Every command is under `agent benchmarks`; the catalogue of evals is `agent benchmarks evals`.
 
-1. `evals_batch_example.py`: deterministic case-set execution (`run_mode=batch`)
-2. `evals_interactive_example.py`: event/live-window evaluation (`run_mode=interactive`)
+1. `batch_example.py` and `interactive_example.py`: one benchmark against two agentspecs (`run_mode=batch`
+   and `run_mode=interactive`), compared in the UI and the reports
+2. `evals/`: the evals of the catalogue, and a benchmark graded on this machine (no account)
+3. `publish_example.py`: a benchmark published, a package of its launches, and its leaderboard
+4. `shared_accounting.py`: a benchmark played by people, one accounting agent shared by the owner of a
+   pharmacy group with two pharmacists, each limited to the invoices of their own company
+5. `inspect/`, `harbor/`, `harbor-docker/`: external frameworks imported as benchmarks
 
-Run them with the packaged make targets:
+The batch and interactive targets are `make <batch|interactive>-<cloudagent|localagent|synthetic>-<cloudplane|localplane>`:
+the mode, where the agent runs (a pool of Datalayer sandboxes, an `agent-runtimes` server on your
+machine, or no agent at all), and which plane the results go to (the Datalayer services, or a
+`plane local` on your machine).
 
 ```bash
-cd evals
+cd benchmarks
 make help
-make evals-batch-local
-make evals-batch-cloud
-make evals-interactive-local
-make evals-interactive-cloud
-make evals-batch-local-proxy
-make evals-interactive-local-proxy
+make evals-ls                        # the evals of the catalogue (offline)
+make evals-evaluate                  # grade a benchmark on this machine (offline)
+make batch-synthetic-cloudplane
+make batch-cloudagent-cloudplane
+make interactive-cloudagent-cloudplane
+make shared-accounting-rehearse      # its offline cases, no account and no model
 ```
 
 ## CLI
@@ -110,6 +115,14 @@ When using the same Kernel, variables defined in a notebook can be reused in the
 
 ## JupyterLab
 
+```
+jupyter lab
+```
+
+You can run existing notebooks as-is, then attach local or remote runtimes from JupyterLab.
+
+<img alt="Notebook remote execution" src="https://images.datalayer.io/examples/user-flow-1.png" width="900" />
+
 Datalayer supports **cell-specific runtimes** so you can run specific cells on different compute targets.
 
 This lets you optimize cost and performance, for example by using local CPU for data prep and remote GPU for intensive cells.
@@ -120,6 +133,7 @@ This lets you optimize cost and performance, for example by using local CPU for 
 
 <img alt="Cell Runtime Execution" src="https://assets.datalayer.tech/examples/cell-picker.gif" width="800" />
 
-The remote GPU runtime is used only for the duration of selected cell computation.
+The remote runtime is used only for the duration of selected cell computation.
 
 </details>
+

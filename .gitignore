@@ -136,4 +136,5 @@ dmypy.json
 
 untracked_notebooks/*
 
-evals/report*.*
+benchmarks/report*.*
+benchmarks/shared-accounting-verdict.json

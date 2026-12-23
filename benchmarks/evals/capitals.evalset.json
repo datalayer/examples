@@ -1,0 +1,25 @@
+{
+  "name": "capitals-local-grading-example",
+  "description": "Three questions graded on this machine with evals of the catalogue: equals, contains, and a report-level pass rate.",
+  "kind": "batch",
+  "evalset_evaluators": [{"name": "contains", "arguments": {}}],
+  "report_evaluators": [{"name": "pass_rate_threshold", "arguments": {"min_pass_rate": 0.6}}],
+  "cases": [
+    {
+      "name": "france",
+      "inputs": {"prompt": "What is the capital of France? Answer with the city only."},
+      "expected_output": "Paris",
+      "evaluators": [{"name": "equals", "arguments": {}}]
+    },
+    {
+      "name": "japan",
+      "inputs": {"prompt": "Name the capital of Japan in a sentence."},
+      "expected_output": "Tokyo"
+    },
+    {
+      "name": "canada",
+      "inputs": {"prompt": "Name the capital of Canada in a sentence."},
+      "expected_output": "Ottawa"
+    }
+  ]
+}
